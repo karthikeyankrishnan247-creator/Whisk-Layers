@@ -6,6 +6,12 @@ import API from '../api';
 const PaymentModal = ({ finalAmount, onConfirmPayment, onCancel }) => {
     const [paymentMode, setPaymentMode] = useState('');
     const [paymentWay, setPaymentWay] = useState('');
+    const [address, setAddress] = useState(() => {
+        try {
+            const u = JSON.parse(localStorage.getItem('user') || '{}');
+            return u.address || '';
+        } catch { return '' }
+    });
     const [isProcessing, setIsProcessing] = useState(false);
 
     // Dynamic list of 'Ways' based on the selected 'Mode'
@@ -21,6 +27,10 @@ const PaymentModal = ({ finalAmount, onConfirmPayment, onCancel }) => {
             alert("Please select both a Payment Mode and Way of Payment.");
             return;
         }
+        if (!address || String(address).trim().length < 5) {
+            alert('Please enter a valid delivery address.');
+            return;
+        }
         setIsProcessing(true);
 
         // If user chose Card, attempt to create a Stripe Checkout session via backend
@@ -30,7 +40,8 @@ const PaymentModal = ({ finalAmount, onConfirmPayment, onCancel }) => {
                     amount: finalAmount,
                     items: [{ name: 'Order', amount: finalAmount, quantity: 1 }],
                     successUrl: window.location.origin + '/stripe-result?session_id={CHECKOUT_SESSION_ID}',
-                    cancelUrl: window.location.origin + '/cart'
+                    cancelUrl: window.location.origin + '/cart',
+                    metadata: { address }
                 });
                 const data = res.data;
                 if (data && data.url) {
@@ -48,8 +59,8 @@ const PaymentModal = ({ finalAmount, onConfirmPayment, onCancel }) => {
         // Fallback simulated payment flow
         setTimeout(() => {
             setIsProcessing(false);
-            // Pass the collected payment details back to the parent component
-            onConfirmPayment({ paymentMode, paymentWay });
+            // Pass the collected payment details and address back to the parent component
+            onConfirmPayment({ paymentMode, paymentWay, address });
         }, 800);
     };
 
@@ -109,6 +120,39 @@ const PaymentModal = ({ finalAmount, onConfirmPayment, onCancel }) => {
                         </select>
                     </div>
                 )}
+                {/* 3. Delivery Address - enhanced UI */}
+                <div style={{ marginBottom: '20px', textAlign: 'left' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <label style={{ display: 'block', marginBottom: '8px', fontWeight: '700', color: '#004085' }}>📍 Delivery Address</label>
+                        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                            <button
+                                type="button"
+                                className="btn"
+                                onClick={() => {
+                                    try {
+                                        const u = JSON.parse(localStorage.getItem('user') || '{}');
+                                        if (u.address) setAddress(u.address);
+                                        else alert('No saved address found in profile');
+                                    } catch { alert('No saved address found') }
+                                }}
+                                style={{ fontSize: 12, padding: '6px 10px' }}
+                                disabled={isProcessing}
+                            >Use saved</button>
+                        </div>
+                    </div>
+
+                    <textarea
+                        value={address}
+                        onChange={(e) => setAddress(e.target.value)}
+                        placeholder="House no., street, area, city, postal code"
+                        style={{ width: '100%', minHeight: 100, padding: '12px', borderRadius: 8, border: '1px solid #d9f0ff', background: '#f8feff', resize: 'vertical' }}
+                        disabled={isProcessing}
+                    />
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 8 }}>
+                        <div style={{ fontSize: 12, color: '#6b6b6b' }}>Please provide a complete address for delivery</div>
+                        <div style={{ fontSize: 12, color: '#6b6b6b' }}>{address.length}/512</div>
+                    </div>
+                </div>
                 
                 {/* Action Buttons */}
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: '10px' }}>

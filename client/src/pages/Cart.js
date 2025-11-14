@@ -7,6 +7,7 @@ export default function Cart() {
   const { cart, setCart, fetchCart, loading } = useCart();
   const navigate = useNavigate();
   const [paymentMethod, setPaymentMethod] = useState('card');
+  const [address, setAddress] = useState('');
 
   // Merge backend cart and virtual cart
   let virtualCart = [];
@@ -83,6 +84,12 @@ export default function Cart() {
         };
       });
 
+      // Address is required for delivery
+      if (!address || String(address).trim().length < 5) {
+        alert('Please enter a valid delivery address before placing the order.');
+        return;
+      }
+
       // If Cash on Delivery selected, create order directly on server
       if (paymentMethod === 'cod' || paymentMethod === 'cash') {
         try {
@@ -106,6 +113,7 @@ export default function Cart() {
             paymentWay: 'Cash On Delivery',
             finalAmount: totalAmount,
             items,
+            address,
             demo: true
           };
 
@@ -130,7 +138,8 @@ export default function Cart() {
         paymentMethod: paymentMethod === 'upi' ? 'upi' : 'card',
         // include placeholder so Stripe will append the session id on redirect
         successUrl: `${window.location.origin}/stripe-result?session_id={CHECKOUT_SESSION_ID}`,
-        cancelUrl: `${window.location.origin}/cart`
+        cancelUrl: `${window.location.origin}/cart`,
+        metadata: { address }
       });
 
       const sessionUrl = res.data?.url || res.data?.sessionUrl;
@@ -279,6 +288,26 @@ export default function Cart() {
             ))}
           </div>
 
+          {/* Delivery address input - enhanced */}
+          <div style={{marginTop:16, marginBottom:12}}>
+            <div style={{display:'flex', justifyContent:'space-between', alignItems:'center'}}>
+              <label style={{display:'block', marginBottom:6, color:'#004085', fontWeight:700}}>📍 Delivery Address</label>
+              <button className="btn" style={{fontSize:12, padding:'6px 10px'}} onClick={() => {
+                try { const u = JSON.parse(localStorage.getItem('user') || '{}'); if (u.address) setAddress(u.address); else alert('No saved address'); } catch { alert('No saved address'); }
+              }}>Use saved</button>
+            </div>
+            <textarea
+              value={address}
+              onChange={e => setAddress(e.target.value)}
+              placeholder="Enter delivery address (house no., street, area, city, postal code)"
+              style={{width:'100%', minHeight:90, padding:12, borderRadius:8, border:'1px solid #d9f0ff', background:'#f8feff', resize:'vertical'}}
+            />
+            <div style={{display:'flex', justifyContent:'space-between', marginTop:8}}>
+              <div style={{fontSize:12, color:'#6b6b6b'}}>Address is required to place the order</div>
+              <div style={{fontSize:12, color:'#6b6b6b'}}>{address.length}/512</div>
+            </div>
+          </div>
+
           <div style={{
             marginTop: '32px',
             padding: '20px',
@@ -307,11 +336,14 @@ export default function Cart() {
             <button
               onClick={handlePlaceOrder}
               className="btn"
+              disabled={!address || String(address).trim().length < 5}
               style={{
                 width: '100%',
                 padding: '12px',
                 fontSize: '16px',
-                fontWeight: 'bold'
+                fontWeight: 'bold',
+                opacity: !address || String(address).trim().length < 5 ? 0.6 : 1,
+                cursor: !address || String(address).trim().length < 5 ? 'not-allowed' : 'pointer'
               }}
             >
               Place Order

@@ -62,7 +62,10 @@ export default function Checkout(){
               address,
               paymentMethod: 'online',
               paymentStatus: 'Paid',
-              onlineType
+              onlineType,
+              paymentMode: onlineType === 'card' ? 'Card' : 'UPI',
+              paymentWay: onlineType === 'card' ? 'Debit/Credit Card' : 'UPI',
+              finalAmount: total
             });
             localStorage.removeItem('virtualCart');
             nav(`/success?orderId=${res.data.order._id}`);
@@ -99,7 +102,10 @@ export default function Checkout(){
           const res = await API.post("/orders", {
             address,
             paymentMethod: 'cash',
-            paymentStatus: 'Pending'
+            paymentStatus: 'Pending',
+            paymentMode: 'Cash on Delivery',
+            paymentWay: 'Exact Change',
+            finalAmount: total
           });
           localStorage.removeItem('virtualCart');
           nav(`/success?orderId=${res.data.order._id}`);
@@ -112,19 +118,52 @@ export default function Checkout(){
 
   return (
     <main className="page container">
-      <h1>Checkout</h1>
+      <h1 style={{color:'#8b1533', marginBottom:20}}>🛒 Checkout</h1>
       <div className="card" style={{maxWidth:900}}>
-        <textarea className="form-input" placeholder="Delivery address" value={address} onChange={e=>setAddress(e.target.value)} />
-        <h3>Order Summary</h3>
+        
+        {/* Delivery Address Section - enhanced */}
+        <div style={{marginBottom:24, padding:16, backgroundColor:'#f8feff', borderRadius:8, border:'1px solid #d9f0ff'}}>
+          <div style={{display:'flex', justifyContent:'space-between', alignItems:'center'}}>
+            <h3 style={{color:'#8b1533', marginBottom:12, marginTop:0}}>📍 Delivery Address *</h3>
+            <button className="btn" style={{fontSize:12, padding:'6px 10px'}} onClick={() => {
+              try { const u = JSON.parse(localStorage.getItem('user') || '{}'); if (u.address) setAddress(u.address); else alert('No saved address'); } catch { alert('No saved address'); }
+            }}>Use saved</button>
+          </div>
+          <textarea 
+            className="form-input" 
+            placeholder="Enter your full delivery address (house no., street, area, city, postal code)" 
+            value={address} 
+            onChange={e=>setAddress(e.target.value)}
+            style={{minHeight:110, resize:'vertical', width:'100%', padding:12, borderRadius:8, border:'1px solid #d9f0ff', background:'#fff'}}
+            required
+          />
+          <div style={{display:'flex', justifyContent:'space-between', marginTop:8}}>
+            {!address ? (
+              <div style={{color:'#dc3545', fontSize:12}}>⚠️ Delivery address is required to place order</div>
+            ) : (
+              <div style={{color:'#28a745', fontSize:12}}>✓ Address looks good</div>
+            )}
+            <div style={{fontSize:12, color:'#6b6b6b'}}>{address.length}/512</div>
+          </div>
+        </div>
+
+        <h3 style={{color:'#8b1533', marginTop:24}}>📦 Order Summary</h3>
         {items.map(it=>(
           <div key={it._id} style={{display:'flex',justifyContent:'space-between',padding:'8px 0',borderBottom:'1px dashed #eee'}}>
             <div>{it.product?.name} x {it.quantity}</div>
             <div>₹{it.product?.price * it.quantity}</div>
           </div>
         ))}
-        <h3 style={{textAlign:'right'}}>Total: ₹{total}</h3>
+        <h3 style={{textAlign:'right', color:'#28a745', marginTop:16}}>Total: ₹{total}</h3>
         <div style={{textAlign:'right'}}>
-          <button className="btn" onClick={()=>setShowPayment(true)}>Pay & Place Order</button>
+          <button 
+            className="btn" 
+            onClick={()=>setShowPayment(true)}
+            disabled={!address}
+            style={{opacity: !address ? 0.5 : 1, cursor: !address ? 'not-allowed' : 'pointer'}}
+          >
+            Pay & Place Order
+          </button>
         </div>
       </div>
 

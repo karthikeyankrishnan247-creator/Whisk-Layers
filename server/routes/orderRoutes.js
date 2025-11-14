@@ -136,7 +136,7 @@ router.post("/", protect, async (req, res) => {
                             console.log('Order', orderId, 'status set to Out for Delivery (demo)');
                         } catch (e) { console.error('Demo advance error (Out for Delivery):', e); }
                     }, 30000);
-                    // Delivered after 50s — mark payment Paid for COD
+                    // Delivered after 50s — mark payment Paid for COD and cascade status to items
                     setTimeout(async () => {
                         try {
                             const o = await Order.findById(orderId);
@@ -145,6 +145,10 @@ router.post("/", protect, async (req, res) => {
                             if (o.paymentMethod === 'cash') {
                                 o.paymentStatus = 'Paid';
                             }
+                            // Cascade status to all items when order reaches Delivered
+                            o.orderItems.forEach(item => {
+                                item.status = 'Delivered';
+                            });
                             await o.save();
                             console.log('Order', orderId, 'status set to Delivered (demo)');
                         } catch (e) { console.error('Demo advance error (Delivered):', e); }
@@ -218,47 +222,178 @@ router.get('/:id/infer', protect, async (req, res) => {
 
 export default router;
 
-// Admin: list all orders
+// Admin: get current admin's bakery info (for frontend to auto-populate and enforce UI constraints)
+router.get('/admin/me', protect, isAdmin, async (req, res) => {
+    try {
+        const adminUser = await User.findById(req.user.id).populate('bakery');
+        if (!adminUser) return res.status(404).json({ message: 'Admin user not found' });
+        if (!adminUser.bakery) return res.status(400).json({ message: 'Admin not assigned to a bakery' });
+        res.json({ bakery: adminUser.bakery, adminName: adminUser.name });
+    } catch (err) {
+        res.status(500).json({ message: err.message });
+    }
+});
+
+// Admin: get dashboard stats scoped to the admin's bakery
+router.get('/admin/stats', protect, isAdmin, async (req, res) => {
+    try {
+        const adminUser = await User.findById(req.user.id || req.user._id);
+        if (!adminUser) return res.status(404).json({ message: 'Admin user not found' });
+        
+        // If admin doesn't have a bakery assigned yet, return empty stats
+        if (!adminUser.bakery) {
+            console.log('ℹ️ Admin not yet assigned to a bakery:', req.user.id || req.user._id);
+            return res.json({ bakeries: 0, products: 0, orders: 0, revenue: 0 });
+        }
+
+        const bakeryId = String(adminUser.bakery);
+        console.log('📊 Stats request for admin:', req.user.id || req.user._id, 'bakery:', bakeryId);
+
+        // Count products for this bakery
+        const productsCount = await Product.countDocuments({ bakery: bakeryId });
+        console.log('🍰 Products count:', productsCount);
+
+        // Find orders that include products from this bakery
+        const allOrders = await Order.find().populate('orderItems.product');
+        const bakeryOrders = allOrders.filter(o => o.orderItems && o.orderItems.some(it => it.product && String(it.product.bakery) === bakeryId));
+        const ordersCount = bakeryOrders.length;
+        const revenue = bakeryOrders.reduce((sum, o) => sum + (o.finalAmount || o.totalAmount || 0), 0);
+
+        console.log('📦 Orders:', ordersCount, '💰 Revenue:', revenue);
+
+        // For admin view, bakeries count is 1 (their bakery)
+        res.json({ bakeries: 1, products: productsCount, orders: ordersCount, revenue });
+    } catch (err) {
+        console.error('❌ Error fetching stats:', err);
+        res.status(500).json({ message: err.message });
+    }
+});
+
+// Admin: list all orders (scoped to admin's bakery only)
 router.get('/admin/all', protect, isAdmin, async (req, res) => {
     try {
-        let orders = await Order.find().sort({ createdAt: -1 }).populate('orderItems.product');
-        // If admin has a bakery assigned (stored on their user doc), filter orders
-        try {
-            const adminUser = await User.findById(req.user.id);
-            if (adminUser && adminUser.bakery) {
-                const bakeryId = String(adminUser.bakery);
-                orders = orders.filter(o => o.orderItems && o.orderItems.some(it => it.product && String(it.product.bakery) === bakeryId));
-            }
-        } catch (e) {
-            console.error('Failed to fetch admin user for bakery scoping', e);
-        }
+        // Fetch admin user to get their bakery
+        const adminUser = await User.findById(req.user.id);
+        if (!adminUser) return res.status(404).json({ message: 'Admin user not found' });
+        if (!adminUser.bakery) return res.status(403).json({ message: 'Admin not assigned to a bakery' });
+        
+        const bakeryId = String(adminUser.bakery);
+        let orders = await Order.find().sort({ createdAt: -1 }).populate('orderItems.product').populate('user', 'name email phone address');
+        
+        // Filter orders to only include those with products from this admin's bakery
+        orders = orders.filter(o => o.orderItems && o.orderItems.some(it => it.product && String(it.product.bakery) === bakeryId));
         res.json(orders);
     } catch (err) {
         res.status(500).json({ message: err.message });
     }
 });
 
-// Admin: list orders for a specific bakery (orders that include products belonging to the bakery)
+// Admin: list orders for a specific bakery (admins can only fetch their own bakery's orders)
 router.get('/admin/bakery/:id', protect, isAdmin, async (req, res) => {
     try {
-        const bakeryId = req.params.id;
-        const orders = await Order.find().sort({ createdAt: -1 }).populate('orderItems.product');
+        const requestedBakeryId = req.params.id;
+        
+        // Verify admin is assigned to this bakery
+        const adminUser = await User.findById(req.user.id);
+        if (!adminUser) return res.status(404).json({ message: 'Admin user not found' });
+        if (!adminUser.bakery) return res.status(403).json({ message: 'Admin not assigned to a bakery' });
+        
+        // Enforce: admin can only access their own bakery's orders
+        if (String(adminUser.bakery) !== String(requestedBakeryId)) {
+            return res.status(403).json({ message: 'You can only view your own bakery orders' });
+        }
+        
+        const bakeryId = String(requestedBakeryId);
+        let orders = await Order.find().sort({ createdAt: -1 }).populate('orderItems.product').populate('user', 'name email phone address');
+        
         // Filter orders where at least one orderItem.product.bakery matches bakeryId
-        const filtered = orders.filter(o => o.orderItems && o.orderItems.some(it => it.product && String(it.product.bakery) === String(bakeryId)));
+        const filtered = orders.filter(o => o.orderItems && o.orderItems.some(it => it.product && String(it.product.bakery) === bakeryId));
         res.json(filtered);
     } catch (err) {
         res.status(500).json({ message: err.message });
     }
 });
 
-// Admin: update order status / details
+// Admin: update order status / details (admins can only update orders from their bakery)
 router.put('/admin/:id', protect, isAdmin, async (req, res) => {
     try {
         const order = await Order.findById(req.params.id);
         if (!order) return res.status(404).json({ message: 'Order not found' });
-        order.status = req.body.status || order.status;
+        
+        // Verify admin's bakery has products in this order
+        const adminUser = await User.findById(req.user.id);
+        if (!adminUser || !adminUser.bakery) return res.status(403).json({ message: 'Admin not assigned to a bakery' });
+        
+        const adminBakeryId = String(adminUser.bakery);
+        const hasAccess = order.orderItems && order.orderItems.some(it => 
+            it.product && String(it.product.bakery) === adminBakeryId
+        );
+        
+        if (!hasAccess) {
+            return res.status(403).json({ message: 'You can only update orders from your bakery' });
+        }
+        
+        const newStatus = req.body.status || order.status;
+        order.status = newStatus;
         order.paymentStatus = req.body.paymentStatus || order.paymentStatus;
+        
+        // Cascade status to all items when order reaches Delivered, Rejected, or Confirmed
+        if (newStatus && (newStatus.toLowerCase() === 'delivered' || newStatus.toLowerCase() === 'rejected' || newStatus.toLowerCase() === 'confirmed')) {
+            order.orderItems.forEach(item => {
+                item.status = newStatus;
+            });
+        }
+        
         await order.save();
+        
+        // If order was accepted, schedule auto-advance progression
+        if (newStatus.toLowerCase() === 'accepted') {
+            const orderId = order._id;
+            console.log('Order accepted, scheduling auto-advance for:', orderId);
+            
+            // Confirmed after 5s
+            setTimeout(async () => {
+                try {
+                    await Order.findByIdAndUpdate(orderId, { status: 'Confirmed' });
+                    console.log('Order', orderId, 'auto-advanced to Confirmed');
+                } catch (e) { console.error('Auto-advance error (Confirmed):', e); }
+            }, 5000);
+            
+            // Preparing after 15s
+            setTimeout(async () => {
+                try {
+                    await Order.findByIdAndUpdate(orderId, { status: 'Preparing' });
+                    console.log('Order', orderId, 'auto-advanced to Preparing');
+                } catch (e) { console.error('Auto-advance error (Preparing):', e); }
+            }, 15000);
+            
+            // Out for Delivery after 30s
+            setTimeout(async () => {
+                try {
+                    await Order.findByIdAndUpdate(orderId, { status: 'Out for Delivery' });
+                    console.log('Order', orderId, 'auto-advanced to Out for Delivery');
+                } catch (e) { console.error('Auto-advance error (Out for Delivery):', e); }
+            }, 30000);
+            
+            // Delivered after 50s
+            setTimeout(async () => {
+                try {
+                    const o = await Order.findById(orderId);
+                    if (!o) return;
+                    o.status = 'Delivered';
+                    if (o.paymentMethod === 'cash') {
+                        o.paymentStatus = 'Paid';
+                    }
+                    // Cascade status to all items when order reaches Delivered
+                    o.orderItems.forEach(item => {
+                        item.status = 'Delivered';
+                    });
+                    await o.save();
+                    console.log('Order', orderId, 'auto-advanced to Delivered');
+                } catch (e) { console.error('Auto-advance error (Delivered):', e); }
+            }, 50000);
+        }
+        
         res.json(order);
     } catch (err) {
         res.status(500).json({ message: err.message });

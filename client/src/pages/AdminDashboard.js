@@ -5,36 +5,41 @@ import { useNavigate } from 'react-router-dom';
 export default function AdminDashboard(){
   const [stats, setStats] = useState({ bakeries: 0, products: 0, orders: 0, revenue: 0 });
   const [loading, setLoading] = useState(true);
+  const [lastRefresh, setLastRefresh] = useState(new Date());
   const navigate = useNavigate();
 
+  const loadStats = async () => {
+    try {
+      setLoading(true);
+      // Use admin-scoped stats endpoint (returns bakery-scoped counts)
+      console.log('📊 Fetching dashboard stats...');
+      const res = await API.get('/orders/admin/stats');
+      const data = res.data || {};
+      console.log('✅ Stats received:', data);
+      setStats({
+        bakeries: data.bakeries || 0,
+        products: data.products || 0,
+        orders: data.orders || 0,
+        revenue: data.revenue || 0
+      });
+      setLastRefresh(new Date());
+    } catch (err) {
+      console.error('❌ Failed to load stats:', err.response?.data || err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
-    const loadStats = async () => {
-      try {
-        const [bakRes, prodRes, ordRes] = await Promise.all([
-          API.get('/bakeries'),
-          API.get('/products'),
-          API.get('/orders/admin/all')
-        ]);
-        
-        const bakeries = bakRes.data || [];
-        const products = prodRes.data || [];
-        const orders = ordRes.data || [];
-        
-        const revenue = orders.reduce((sum, o) => sum + (o.finalAmount || o.totalAmount || 0), 0);
-        
-        setStats({
-          bakeries: bakeries.length,
-          products: products.length,
-          orders: orders.length,
-          revenue: revenue
-        });
-      } catch (err) {
-        console.error('Failed to load stats', err);
-      } finally {
-        setLoading(false);
-      }
-    };
     loadStats();
+  }, []);
+
+  // Auto-refresh stats every 3 seconds so newly created bakeries/products show up immediately
+  useEffect(() => {
+    const interval = setInterval(() => {
+      loadStats();
+    }, 3000);
+    return () => clearInterval(interval);
   }, []);
 
   const StatCard = ({ icon, label, value, color, onClick }) => (
@@ -73,10 +78,22 @@ export default function AdminDashboard(){
         <p style={{ color: '#6b6b6b', fontSize: 14 }}>Welcome back! Here's an overview of your bakery management system.</p>
       </div>
 
-      {loading ? (
+      {loading && stats.bakeries === 0 ? (
         <div style={{ textAlign: 'center', padding: 40, fontSize: 16, color: '#6b6b6b' }}>Loading dashboard...</div>
       ) : (
         <>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+            <span style={{ fontSize: 12, color: '#999' }}>Last updated: {lastRefresh.toLocaleTimeString()}</span>
+            <button 
+              className="btn" 
+              onClick={loadStats}
+              disabled={loading}
+              style={{ fontSize: 12, padding: '6px 12px' }}
+            >
+              {loading ? '⟳ Refreshing...' : '↻ Refresh Now'}
+            </button>
+          </div>
+
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 16, marginBottom: 32 }}>
             <StatCard 
               icon="🏪" 

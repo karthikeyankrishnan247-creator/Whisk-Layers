@@ -4,10 +4,10 @@ import { useNavigate } from "react-router-dom";
 import { getImageSrc } from "../utils/images";
 
 export default function BakeryList(){
-  const [bakeries, setBakeries] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState("");
-  const nav = useNavigate();
+  const [bakeries, setBakeries] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState("");
+  const nav = useNavigate();
 
 	useEffect(()=> {
 		const fetch = async () => {
@@ -43,34 +43,38 @@ export default function BakeryList(){
 		fetch();
 	}, []);
 
-  return (
-    <main className="page container">
-      <h1 style={{color:'#8b1533', textAlign:'center'}}>Choose a bakery</h1>
-      <div style={{ display: 'flex', justifyContent: 'center', margin: '16px 0' }}>
-        <input
-          aria-label="Search bakeries"
-          placeholder="Search bakeries..."
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          style={{ width: '100%', maxWidth: 600, padding: '10px 12px', borderRadius: 8, border: '1px solid #eee' }}
-        />
-      </div>
-      {loading ? <div style={{padding:40}}>Loading bakeries...</div> : (
-        <div style={{ width: '100%', display: 'flex', justifyContent: 'center' }}>
-          <div className="card-container" style={{ justifyContent: 'center', display: 'flex', flexWrap: 'wrap', gap: '32px', maxWidth: '1000px' }}>
+  return (
+    <main className="page container">
+      <h1 style={{color:'#8b1533', textAlign:'center', marginBottom: 20}}>🏪 Choose a bakery</h1>
+      <div style={{ display: 'flex', justifyContent: 'center', margin: '20px 0 32px 0' }}>
+        <input
+          aria-label="Search bakeries"
+          placeholder="Search bakeries..."
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          style={{ width: '100%', maxWidth: 600, padding: '12px 16px', borderRadius: 8, border: '1px solid #ddd', fontSize: '15px' }}
+        />
+      </div>
+      {loading ? <div style={{padding:40, textAlign: 'center'}}>Loading bakeries...</div> : (
+        <div style={{ width: '100%', display: 'flex', justifyContent: 'center' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '32px', maxWidth: '1400px', justifyContent: 'center' }}>
 						{bakeries.filter(b => b.name.toLowerCase().includes(searchQuery.toLowerCase())).map(b => (
-							<div key={b._id} className="card" style={{ minWidth: 260, maxWidth: 320, boxShadow: '0 4px 18px rgba(139,21,51,0.07)', border: '1.5px solid #f1e6e9', cursor: 'pointer', transition: 'box-shadow 0.2s' }} onClick={() => nav(`/bakery/${b._id}`)}> 
-								<img src={getImageSrc(b.image)} alt={b.name} style={{ height: 180, objectFit: 'cover', borderRadius: '10px 10px 0 0', borderBottom: '1.5px solid #f1e6e9' }} />
-								<div className="card-body" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: 20 }}>
-									<div className="card-title" style={{ fontSize: 22, marginBottom: 6 }}>{b.name}</div>
-									<div style={{color:'#6b6b6b', fontSize: 15, marginBottom: 12}}>{b.location}</div>
-									<button className="btn" style={{ width: '100%', marginTop: 8, fontSize: 15, borderRadius: 6 }} onClick={(e)=>{ e.stopPropagation(); nav(`/bakery/${b._id}`); }}>View products</button>
+							<div key={b._id} style={{ minWidth: 300, maxWidth: 360, borderRadius: '14px', overflow: 'hidden', boxShadow: '0 4px 16px rgba(0,0,0,0.08)', border: '1px solid #f0f0f0', cursor: 'pointer', transition: 'all 0.3s ease', backgroundColor: '#fff' }} onClick={() => nav(`/bakery/${b._id}`)} onMouseEnter={(e) => { e.currentTarget.style.boxShadow = '0 12px 32px rgba(139,21,51,0.15)'; e.currentTarget.style.transform = 'translateY(-8px)'; }} onMouseLeave={(e) => { e.currentTarget.style.boxShadow = '0 4px 16px rgba(0,0,0,0.08)'; e.currentTarget.style.transform = 'translateY(0)'; }}>
+								{/* Image Container - Larger and fully visible */}
+								<div className="card-large" style={{ width: '100%', overflow: 'hidden', backgroundColor: '#f0f0f0', position: 'relative' }}>
+									<img src={getImageSrc(b.image)} alt={b.name} className="card-image" />
+								</div>
+								{/* Content */}
+								<div style={{ padding: '24px 20px', textAlign: 'center' }}>
+									<h3 style={{ fontSize: 26, fontWeight: 700, color: '#8b1533', margin: '0 0 8px 0', lineHeight: '1.2' }}>{b.name}</h3>
+									<p style={{color:'#7b7b7b', fontSize: 14, margin: '0 0 16px 0'}}>{b.location}</p>
+									<button style={{ width: '100%', padding: '12px 16px', fontSize: 14, fontWeight: 700, backgroundColor: '#8b1533', color: '#fff', border: 'none', borderRadius: '8px', cursor: 'pointer', transition: 'all 0.2s' }} onClick={(e)=>{ e.stopPropagation(); nav(`/bakery/${b._id}`); }} onMouseEnter={(e) => e.target.style.backgroundColor = '#6d0f28'} onMouseLeave={(e) => e.target.style.backgroundColor = '#8b1533'}>View products →</button>
 								</div>
 							</div>
 						))}
-          </div>
-        </div>
-      )}
-    </main>
-  );
+          </div>
+        </div>
+      )}
+    </main>
+  );
 }

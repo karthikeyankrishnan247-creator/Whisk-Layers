@@ -1,4 +1,4 @@
-# Whisk Layers - Bakery Ordering App
+<!-- # Whisk Layers - Bakery Ordering App
 
 A full-stack bakery ordering application built with React and Node.js.
 
@@ -140,4 +140,4 @@ The following issues were identified and resolved:
 2. Create a feature branch
 3. Make your changes
 4. Test thoroughly
-5. Submit a pull request
+5. Submit a pull request -->

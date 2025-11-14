@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import API from "../api";
 import { useParams, useNavigate } from "react-router-dom";
+import PaymentModal from "../components/PaymentModal";
 import { useCart } from "../context/CartContext";
 import { getImageSrc } from "../utils/images";
 
@@ -13,6 +14,8 @@ export default function Product() {
   const [loading, setLoading] = useState(true);
   const [addingToCart, setAddingToCart] = useState(false);
   const { fetchCart } = useCart();
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [productToOrder, setProductToOrder] = useState(null);
 
   useEffect(() => {
     const fetchProduct = async () => {
@@ -37,51 +40,53 @@ export default function Product() {
     fetchProduct();
   }, [id]);
 
-  // Place order directly (with payment modal in OrderStatus)
+  // Place order: open payment modal to collect payment + address details
   const placeOrder = async () => {
-    setAddingToCart(true);
     // Fallback/sample product: simulate order and redirect to virtual order status
     if (!product || !product._id) {
       setTimeout(() => {
-        setAddingToCart(false);
         navigate(`/order-status/virtual_${id || 'sample'}`);
       }, 800);
       return;
     }
+    const token = localStorage.getItem("token");
+    if (!token) {
+      alert("Please login to place an order!");
+      navigate("/login");
+      return;
+    }
+    setProductToOrder(product);
+    setShowPaymentModal(true);
+  };
+
+  const onConfirmPayment = async (paymentDetails) => {
+    setShowPaymentModal(false);
+    setAddingToCart(true);
     try {
-      const token = localStorage.getItem("token");
-      if (!token) {
-        alert("Please login to place an order!");
-        navigate("/login");
-        return;
-      }
-      // 1. Add to cart
-      const cartData = {
-        productId: product._id,
-        quantity,
-        customization,
-      };
-      await API.post("/cart/add", cartData);
-      // 2. Place order
+      // Add to cart
+      await API.post("/cart/add", { productId: product._id, quantity, customization });
+      await fetchCart();
+
+      const isCash = (paymentDetails.paymentMode || '').toLowerCase().includes('cash');
       const orderData = {
         productId: product._id,
         quantity,
         customization,
+        paymentMode: paymentDetails.paymentMode,
+        paymentWay: paymentDetails.paymentWay,
+        address: paymentDetails.address || '',
+        paymentMethod: isCash ? 'cash' : 'online',
+        paymentStatus: isCash ? 'Pending' : 'Paid',
+        finalAmount: product.price * quantity
       };
       const response = await API.post("/orders", orderData);
-      // 3. Redirect to order status page
-      navigate(`/order-status/${response.data._id}`);
+      const orderId = response.data?.order?._id || response.data?._id;
+      if (orderId) navigate(`/order-status/${orderId}`);
     } catch (err) {
-      if (err.response?.status === 401) {
-        alert("Please login to place an order!");
-        navigate("/login");
-      } else if (err.response?.status === 404) {
-        alert("Product not found. Please try again.");
-      } else {
-        alert(`Error placing order: ${err.response?.data?.message || err.message}`);
-      }
+      alert("Error placing order: " + (err.response?.data?.message || err.message));
     } finally {
       setAddingToCart(false);
+      setProductToOrder(null);
     }
   };
 
@@ -99,81 +104,106 @@ export default function Product() {
 
   return (
     <div className="page container">
+      {showPaymentModal && productToOrder && (
+        <PaymentModal
+          finalAmount={productToOrder.price * quantity}
+          onConfirmPayment={(paymentDetails) => onConfirmPayment(paymentDetails)}
+          onCancel={() => { setShowPaymentModal(false); setProductToOrder(null); }}
+        />
+      )}
       {product && (
         <div style={{
-          maxWidth: '800px',
+          maxWidth: '900px',
           margin: '0 auto',
           display: 'grid',
           gridTemplateColumns: '1fr 1fr',
-          gap: '40px',
+          gap: '48px',
           alignItems: 'start'
         }}>
-          {/* Product Image */}
-            <div>
-            <img 
-              src={getImageSrc(product.image)} 
-              alt={product.name}
-              style={{
-                width: '100%',
-                height: '400px',
-                objectFit: 'cover',
-                borderRadius: '12px',
-                boxShadow: '0 8px 24px rgba(0,0,0,0.1)'
-              }}
-            />
+          {/* Product Image - Enhanced display */}
+          <div>
+            <div className="product-single" style={{
+              width: '100%',
+              overflow: 'hidden',
+              borderRadius: '16px',
+              boxShadow: '0 12px 36px rgba(139,21,51,0.15)',
+              border: '2px solid #f1e6e9',
+              backgroundColor: '#f8f8f8',
+              position: 'relative'
+            }}>
+              <img
+                src={getImageSrc(product.image)}
+                alt={product.name}
+                className="product-image"
+                style={{ cursor: 'zoom-in' }}
+              />
+            </div>
           </div>
 
           {/* Product Details */}
           <div>
-            <h1 style={{fontSize: '28px', color: '#8b1533', marginBottom: '12px'}}>
+            <h1 style={{fontSize: '32px', fontWeight: 700, color: '#8b1533', marginBottom: '16px', lineHeight: '1.2'}}>
               {product.name}
             </h1>
             
             {product.description && (
-              <p style={{color: '#6b6b6b', marginBottom: '20px', lineHeight: '1.6'}}>
+              <p style={{color: '#6b6b6b', marginBottom: '28px', lineHeight: '1.8', fontSize: '16px'}}>
                 {product.description}
               </p>
             )}
 
             <div style={{
-              background: '#fff0f2',
-              padding: '20px',
-              borderRadius: '12px',
-              marginBottom: '24px',
-              border: '1px solid #f1e6e9'
+              background: 'linear-gradient(135deg, #fff0f2 0%, #fff8f9 100%)',
+              padding: '24px',
+              borderRadius: '14px',
+              marginBottom: '32px',
+              border: '2px solid #f1e6e9',
+              boxShadow: '0 4px 12px rgba(139,21,51,0.06)'
             }}>
-              <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px'}}>
-                <span style={{fontSize: '18px', color: '#6b6b6b'}}>Price per piece:</span>
-                <span style={{fontSize: '24px', fontWeight: 'bold', color: '#8b1533'}}>₹{product.price}</span>
+              <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px'}}>
+                <span style={{fontSize: '16px', color: '#6b6b6b', fontWeight: '600'}}>Price per piece:</span>
+                <span style={{fontSize: '28px', fontWeight: '700', color: '#8b1533'}}>₹{product.price}</span>
               </div>
               
-              <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center'}}>
-                <span style={{fontSize: '18px', color: '#6b6b6b'}}>Total ({quantity} {quantity === 1 ? 'piece' : 'pieces'}):</span>
-                <span style={{fontSize: '28px', fontWeight: 'bold', color: '#8b1533'}}>₹{totalPrice}</span>
+              <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '16px', borderTop: '1px solid rgba(139,21,51,0.1)'}}>
+                <span style={{fontSize: '16px', color: '#6b6b6b', fontWeight: '600'}}>Total ({quantity} {quantity === 1 ? 'piece' : 'pieces'}):</span>
+                <span style={{fontSize: '32px', fontWeight: '700', color: '#8b1533'}}>₹{totalPrice}</span>
               </div>
             </div>
 
             {/* Quantity Selector */}
-            <div style={{marginBottom: '24px'}}>
-              <label style={{display: 'block', marginBottom: '8px', fontWeight: '600', color: '#8b1533'}}>
+            <div style={{marginBottom: '28px'}}>
+              <label style={{display: 'block', marginBottom: '12px', fontWeight: '700', color: '#8b1533', fontSize: '16px'}}>
                 Quantity:
               </label>
               <div style={{display: 'flex', alignItems: 'center', gap: '12px'}}>
                 <button 
                   onClick={() => setQuantity(Math.max(1, quantity - 1))}
                   style={{
-                    width: '40px',
-                    height: '40px',
+                    width: '44px',
+                    height: '44px',
                     borderRadius: '8px',
                     border: '2px solid #8b1533',
                     background: 'white',
                     color: '#8b1533',
                     cursor: 'pointer',
-                    fontSize: '18px',
-                    fontWeight: 'bold'
+                    fontSize: '20px',
+                    fontWeight: 'bold',
+                    transition: 'all 0.2s',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center'
+                  }}
+                  onMouseEnter={(e) => {
+                    e.target.style.background = '#8b1533';
+                    e.target.style.color = 'white';
+                  }}
+                  onMouseLeave={(e) => {
+                    e.target.style.background = 'white';
+                    e.target.style.color = '#8b1533';
                   }}
                 >
-                  -
+                  −
                 </button>
                 <input
                   type="number"
@@ -182,26 +212,38 @@ export default function Product() {
                   onChange={(e) => setQuantity(Math.max(1, Number(e.target.value)))}
                   style={{
                     width: '80px',
-                    height: '40px',
+                    height: '44px',
                     border: '2px solid #f1e6e9',
                     borderRadius: '8px',
                     textAlign: 'center',
-                    fontSize: '16px',
-                    fontWeight: '600'
+                    fontSize: '18px',
+                    fontWeight: '700'
                   }}
                 />
                 <button 
                   onClick={() => setQuantity(quantity + 1)}
                   style={{
-                    width: '40px',
-                    height: '40px',
+                    width: '44px',
+                    height: '44px',
                     borderRadius: '8px',
                     border: '2px solid #8b1533',
                     background: 'white',
                     color: '#8b1533',
                     cursor: 'pointer',
-                    fontSize: '18px',
-                    fontWeight: 'bold'
+                    fontSize: '20px',
+                    fontWeight: 'bold',
+                    transition: 'all 0.2s',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center'
+                  }}
+                  onMouseEnter={(e) => {
+                    e.target.style.background = '#8b1533';
+                    e.target.style.color = 'white';
+                  }}
+                  onMouseLeave={(e) => {
+                    e.target.style.background = 'white';
+                    e.target.style.color = '#8b1533';
                   }}
                 >
                   +
@@ -211,8 +253,8 @@ export default function Product() {
 
             {/* Customization */}
             {product.customizable && (
-              <div style={{marginBottom: '24px'}}>
-                <label style={{display: 'block', marginBottom: '8px', fontWeight: '600', color: '#8b1533'}}>
+              <div style={{marginBottom: '28px'}}>
+                <label style={{display: 'block', marginBottom: '12px', fontWeight: '700', color: '#8b1533', fontSize: '16px'}}>
                   Customization (Optional):
                 </label>
                 <textarea
@@ -225,16 +267,18 @@ export default function Product() {
                     border: '2px solid #f1e6e9',
                     borderRadius: '8px',
                     padding: '12px',
-                    fontSize: '14px',
+                    fontSize: '15px',
                     resize: 'vertical',
-                    fontFamily: 'inherit'
+                    fontFamily: 'inherit',
+                    transition: 'border-color 0.2s'
                   }}
+                  onFocus={(e) => e.target.style.borderColor = '#8b1533'}
+                  onBlur={(e) => e.target.style.borderColor = '#f1e6e9'}
                 />
               </div>
             )}
 
             {/* Add to Cart Button */}
-
             <button
               onClick={async () => {
                 setAddingToCart(true);
@@ -275,15 +319,21 @@ export default function Product() {
                 }
               }}
               disabled={addingToCart}
-              className="btn"
               style={{
                 width: '100%',
                 padding: '16px',
                 fontSize: '18px',
                 fontWeight: 'bold',
                 background: addingToCart ? '#ccc' : '#8b1533',
-                cursor: addingToCart ? 'not-allowed' : 'pointer'
+                color: 'white',
+                border: 'none',
+                borderRadius: '8px',
+                cursor: addingToCart ? 'not-allowed' : 'pointer',
+                transition: 'all 0.2s',
+                marginBottom: '12px'
               }}
+              onMouseEnter={(e) => !addingToCart && (e.target.style.background = '#6d0f28')}
+              onMouseLeave={(e) => !addingToCart && (e.target.style.background = '#8b1533')}
             >
               {addingToCart ? 'Adding...' : 'Add to Cart'}
             </button>
@@ -293,23 +343,29 @@ export default function Product() {
               </div>
             )}
 
-            <div style={{marginTop: '16px', textAlign: 'center'}}>
-              <button
-                onClick={() => navigate('/bakeries')}
-                style={{
-                  background: 'transparent',
-                  border: '2px solid #8b1533',
-                  color: '#8b1533',
-                  padding: '12px 24px',
-                  borderRadius: '8px',
-                  cursor: 'pointer',
-                  fontSize: '16px',
-                  fontWeight: '600'
-                }}
-              >
-                ← Back to Products
-              </button>
-            </div>
+            <button
+              onClick={() => navigate('/bakeries')}
+              style={{
+                width: '100%',
+                background: 'transparent',
+                border: '2px solid #8b1533',
+                color: '#8b1533',
+                padding: '14px 24px',
+                borderRadius: '8px',
+                cursor: 'pointer',
+                fontSize: '16px',
+                fontWeight: '700',
+                transition: 'all 0.2s'
+              }}
+              onMouseEnter={(e) => {
+                e.target.style.background = '#fff0f2';
+              }}
+              onMouseLeave={(e) => {
+                e.target.style.background = 'transparent';
+              }}
+            >
+              ← Back to Bakeries
+            </button>
           </div>
         </div>
       )}

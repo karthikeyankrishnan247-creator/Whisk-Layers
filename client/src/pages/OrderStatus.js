@@ -41,7 +41,8 @@ export default function OrderStatus() {
   const currentStepRef = useRef(currentStep);
 
   const orderSteps = [
-    { status: 'pending', label: 'Order Placed', icon: '📝', description: 'Your order has been received' },
+    { status: 'placed', label: 'Order Placed', icon: '📝', description: 'Your order has been received' },
+    { status: 'accepted', label: 'Order Accepted', icon: '✅', description: 'Your order has been accepted' },
     { status: 'confirmed', label: 'Order Confirmed', icon: '✅', description: 'We\'ve confirmed your order' },
     { status: 'preparing', label: 'Preparing', icon: '👨‍🍳', description: 'Our baker is preparing your order' },
     { status: 'out for delivery', label: 'Out for Delivery', icon: '🚚', description: 'Your order is on its way' },
@@ -219,19 +220,10 @@ export default function OrderStatus() {
     setLoading(true);
     API.get(`/orders/${id}`)
       .then(res => {
-        // If order already finalized (delivered), avoid changing UI
-        if (deliveredRef.current || finalized) {
-          // still set order but don't update currentStep
-          setOrder(res.data);
-          return;
-        }
         setOrder(res.data);
-        const stepIndex = orderSteps.findIndex(step => step.status.toLowerCase() === res.data.status?.toLowerCase());
+        const stepIndex = orderSteps.findIndex(step => step.status.toLowerCase() === (res.data.status || '').toLowerCase());
         const newIndex = stepIndex >= 0 ? stepIndex : 0;
-        // only advance UI forward; do not revert to earlier steps
-        if (newIndex >= currentStepRef.current) {
-          setCurrentStep(newIndex);
-        }
+        setCurrentStep(newIndex);
         if ((res.data.status || '').toLowerCase() === 'delivered') {
           deliveredRef.current = true;
           setFinalized(true);
@@ -240,7 +232,7 @@ export default function OrderStatus() {
       })
       .catch(() => setOrder(null))
       .finally(() => setLoading(false));
-  }, [id, finalized]);
+  }, [id]);
 
   // Animate progress for real orders if enabled and not delivered
   useEffect(() => {
@@ -281,21 +273,15 @@ export default function OrderStatus() {
     let pollInterval = null;
     const doPoll = async () => {
       try {
-        // If already delivered or finalized, skip polling
-        if (deliveredRef.current || finalized) return;
         const res = await API.get(`/orders/${id}`);
         if (res?.data) {
-            // If we've already recorded delivered, ignore any subsequent updates to avoid reverting
-            if (deliveredRef.current || finalized) return;
             setOrder(res.data);
-            const stepIndex = orderSteps.findIndex(step => step.status.toLowerCase() === res.data.status?.toLowerCase());
+            const stepIndex = orderSteps.findIndex(step => step.status.toLowerCase() === (res.data.status || '').toLowerCase());
             const newIndex = stepIndex >= 0 ? stepIndex : 0;
-            // Only accept server updates that move the UI forward (or equal). This prevents reverting.
-            if (newIndex >= currentStepRef.current) {
-              setCurrentStep(newIndex);
-            }
+            // Always update the UI to match the current server status
+            setCurrentStep(newIndex);
             // stop polling and mark deliveredRef when delivered
-            if (res.data.status?.toLowerCase() === 'delivered') {
+            if ((res.data.status || '').toLowerCase() === 'delivered') {
               deliveredRef.current = true;
               console.debug('OrderStatus: poll detected delivered');
               setFinalized(true);
@@ -350,9 +336,132 @@ export default function OrderStatus() {
     return <div className="page container"><div style={{textAlign:'center',padding:'60px'}}>Order not found.</div></div>;
   }
 
+  // Check if order is rejected
+  const isRejected = order.status?.toLowerCase() === 'rejected';
+  
+  // Check if order is still waiting for admin acceptance (Placed status)
+  const isAwaitingAcceptance = order.status?.toLowerCase() === 'placed';
+
+  // Derive a stable active index from server status so header/progress stay in sync
+  const _serverIndex = orderSteps.findIndex(step => step.status.toLowerCase() === (order.status || '').toLowerCase());
+  const activeIndex = (order.status || '').toLowerCase() === 'delivered' ? orderSteps.length - 1 : (_serverIndex >= 0 ? _serverIndex : currentStep);
+
   return (
     <div className="order-status-container" style={{background:'#fdf6f8', borderRadius:16, padding:'32px 0 48px 0', boxShadow:'0 2px 16px #f3e6e9', maxWidth:1200, margin:'32px auto'}}>
       <h2 style={{fontWeight:800, fontSize:32, color:'#8b1533', marginBottom:8}}>Order Tracking</h2>
+      
+      {/* REJECTED ORDER - Show rejection message only */}
+      {isRejected && (
+        <div style={{
+          marginBottom: 24,
+          padding: 24,
+          backgroundColor: '#ffebee',
+          border: '2px solid #dc3545',
+          borderRadius: 12,
+          textAlign: 'center'
+        }}>
+          <div style={{fontSize: 28, fontWeight: 700, color: '#c41c3b', marginBottom: 12}}>❌ Order Rejected</div>
+          <div style={{fontSize: 16, color: '#d32f2f', marginBottom: 16}}>
+            Unfortunately, the products in your order are not available at the moment.
+          </div>
+          <div style={{fontSize: 14, color: '#666', marginBottom: 20}}>
+            Your payment has been refunded to your original payment method.
+          </div>
+          
+          {/* Order Items Display */}
+          <div style={{marginTop: 20, marginBottom: 20, backgroundColor: '#fff', borderRadius: 8, padding: 16, textAlign: 'left'}}>
+            <h3 style={{fontWeight: 700, fontSize: 16, color: '#8b1533', marginBottom: 12}}>Order Items</h3>
+            {(order.orderItems || []).length > 0 ? (
+              <div style={{display: 'grid', gap: 12}}>
+                {(order.orderItems || []).map((item, idx) => (
+                  <div key={idx} style={{padding: 12, border: '1px solid #f1e6e9', borderRadius: 6, backgroundColor: '#fdf6f8'}}>
+                    <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center'}}>
+                      <div>
+                        <div style={{fontWeight: 700, fontSize: 14, color: '#8b1533'}}>{(item.product && item.product.name) || item.name || 'Product'}</div>
+                        <div style={{fontSize: 13, color: '#666', marginTop: 4}}>Qty: {item.quantity || 1}</div>
+                      </div>
+                      <div style={{textAlign: 'right', fontWeight: 700, fontSize: 14, color: '#d32f2f'}}>
+                        ₹{(item.price || item.unitPrice * (item.quantity || 1)).toFixed(2)}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div style={{backgroundColor: '#f5f5f5', padding: 12, borderRadius: 6, border: '1px solid #ddd'}}>
+                <div style={{fontSize: 14, fontWeight: 700, color: '#8b1533', marginBottom: 8}}>Order Total: ₹{(order.totalAmount || order.finalAmount || 0).toFixed(2)}</div>
+                <div style={{fontSize: 12, color: '#999', fontStyle: 'italic'}}>Order placed but detailed items are not available.</div>
+              </div>
+            )}
+          </div>
+
+          <button className="btn" style={{marginTop: 16, fontSize:16, fontWeight:700, boxShadow:'0 1px 4px #f3e6e9'}} onClick={() => navigate("/bakeries")}>
+            Continue Shopping
+          </button>
+          <button className="btn" style={{marginTop: 12, fontSize:16, fontWeight:700, boxShadow:'0 1px 4px #f3e6e9'}} onClick={() => navigate("/")}>
+            Back to Home
+          </button>
+        </div>
+      )}
+
+      {/* AWAITING ACCEPTANCE - Show waiting message */}
+      {isAwaitingAcceptance && !isRejected && (
+        <div style={{
+          marginBottom: 24,
+          padding: 24,
+          backgroundColor: '#e3f2fd',
+          border: '2px solid #2196f3',
+          borderRadius: 12,
+          textAlign: 'center'
+        }}>
+          <div style={{fontSize: 28, fontWeight: 700, color: '#1976d2', marginBottom: 12}}>⏳ Waiting for Admin Confirmation</div>
+          <div style={{fontSize: 16, color: '#1565c0', marginBottom: 8}}>
+            Your order has been successfully placed!
+          </div>
+          <div style={{fontSize: 14, color: '#0d47a1', marginBottom: 20}}>
+            We're checking product availability. The baker will confirm your order shortly. Once confirmed, you can track your order in real-time.
+          </div>
+          
+          {/* Order Items Display */}
+          <div style={{marginTop: 20, marginBottom: 20, backgroundColor: '#fff', borderRadius: 8, padding: 16, textAlign: 'left'}}>
+            <h3 style={{fontWeight: 700, fontSize: 16, color: '#8b1533', marginBottom: 12}}>Order Items</h3>
+            {(order.orderItems || []).length > 0 ? (
+              <div style={{display: 'grid', gap: 12}}>
+                {(order.orderItems || []).map((item, idx) => (
+                  <div key={idx} style={{padding: 12, border: '1px solid #f1e6e9', borderRadius: 6, backgroundColor: '#fdf6f8'}}>
+                    <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center'}}>
+                      <div>
+                        <div style={{fontWeight: 700, fontSize: 14, color: '#8b1533'}}>{(item.product && item.product.name) || item.name || 'Product'}</div>
+                        <div style={{fontSize: 13, color: '#666', marginTop: 4}}>Qty: {item.quantity || 1}</div>
+                      </div>
+                      <div style={{textAlign: 'right', fontWeight: 700, fontSize: 14, color: '#28a745'}}>
+                        ₹{(item.price || item.unitPrice * (item.quantity || 1)).toFixed(2)}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div style={{backgroundColor: '#f5f5f5', padding: 12, borderRadius: 6, border: '1px solid #ddd'}}>
+                <div style={{fontSize: 14, fontWeight: 700, color: '#8b1533', marginBottom: 8}}>Order Total: ₹{(order.totalAmount || order.finalAmount || 0).toFixed(2)}</div>
+                <div style={{fontSize: 12, color: '#999', fontStyle: 'italic'}}>Detailed item information will be available once confirmed.</div>
+              </div>
+            )}
+          </div>
+
+          <div style={{marginTop: 20, padding: 12, backgroundColor: '#f5f5f5', borderRadius: 8, fontSize: 13, color: '#666'}}>
+            💡 Keep this tab open to see updates in real-time
+          </div>
+
+          <button className="btn" style={{marginTop: 16, fontSize:16, fontWeight:700, boxShadow:'0 1px 4px #f3e6e9'}} onClick={() => navigate("/")}>
+            Back to Home
+          </button>
+        </div>
+      )}
+
+      {/* ACCEPTED/IN PROGRESS - Show tracking */}
+      {!isRejected && !isAwaitingAcceptance && (
+        <>
       <div style={{display:'flex', alignItems:'center', gap:16, marginBottom:8, flexWrap:'wrap'}}>
         <span style={{fontSize:18}}>Order ID: <b>{order._id}</b></span>
         {/* Payment summary */}
@@ -364,9 +473,10 @@ export default function OrderStatus() {
             {order.paymentMode ? `${order.paymentMode}${order.paymentWay ? ` • ${order.paymentWay}` : ''}` : (order.paymentMethod || '')}
           </div>
         </div>
+        {/* Derive a stable active step from server status so the header and progress stay in sync */}
         <span style={{
-          background: currentStep === orderSteps.length-1 ? '#4caf50' : '#ffb347',
-          color: currentStep === orderSteps.length-1 ? '#fff' : '#8b1533',
+          background: activeIndex === orderSteps.length-1 ? '#4caf50' : '#ffb347',
+          color: activeIndex === orderSteps.length-1 ? '#fff' : '#8b1533',
           borderRadius: 20,
           padding: '4px 18px',
           fontWeight: 700,
@@ -375,52 +485,139 @@ export default function OrderStatus() {
           boxShadow: '0 1px 4px #f3e6e9',
           marginLeft: 8,
           transition: 'background 0.3s, color 0.3s'
-        }}>{orderSteps[currentStep]?.label}</span>
+        }}>{orderSteps[activeIndex]?.label}</span>
       </div>
-      <button
-        className="btn"
-        style={{marginBottom: 18, fontSize:15, fontWeight:700, boxShadow:'0 1px 4px #f3e6e9', background: currentStep === orderSteps.length-1 ? '#4caf50' : undefined, color: currentStep === orderSteps.length-1 ? '#fff' : undefined, cursor: currentStep === orderSteps.length-1 ? 'default' : 'pointer'}}
-        onClick={() => {
-          if (finalized || currentStep === orderSteps.length-1) return;
-          if (!autoAdvance) setAutoAdvance(true);
-          else setAutoAdvance(false);
-        }}
-        disabled={finalized || currentStep === orderSteps.length-1}
-      >
-        {finalized || currentStep === orderSteps.length-1 ? 'Order Delivered' : (autoAdvance ? 'Pause Live Tracking' : 'Track Live')}
-      </button>
+      {/* Hide manual live-tracking control for delivered orders to avoid confusion */}
+      { (order.status || '').toLowerCase() !== 'delivered' && (
+        <button
+          className="btn"
+          style={{marginBottom: 18, fontSize:15, fontWeight:700, boxShadow:'0 1px 4px #f3e6e9', background: currentStep === orderSteps.length-1 ? '#4caf50' : undefined, color: currentStep === orderSteps.length-1 ? '#fff' : undefined, cursor: currentStep === orderSteps.length-1 ? 'default' : 'pointer'}}
+          onClick={() => {
+            if (finalized || currentStep === orderSteps.length-1) return;
+            if (!autoAdvance) setAutoAdvance(true);
+            else setAutoAdvance(false);
+          }}
+          disabled={finalized || currentStep === orderSteps.length-1}
+        >
+          {finalized || currentStep === orderSteps.length-1 ? 'Order Delivered' : (autoAdvance ? 'Pause Live Tracking' : 'Track Live')}
+        </button>
+      )}
       <div className="order-status-progress" style={{margin: '40px 0 32px 0'}}>
         <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap:8}}>
-          {orderSteps.map((step, idx) => (
-            <div key={idx} style={{textAlign: 'center', flex: 1}}>
-              <div style={{
-                width: 48,
-                height: 48,
-                borderRadius: '50%',
-                background: idx < currentStep ? '#ffb347' : idx === currentStep ? '#8b1533' : '#f3f3f3',
-                color: idx < currentStep ? '#fff' : idx === currentStep ? '#fff' : '#8b1533',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: 26,
-                margin: '0 auto 8px auto',
-                border: idx === currentStep ? '3px solid #ffb347' : '2px solid #f3f3f3',
-                boxShadow: idx === currentStep ? '0 2px 12px #ffb34755' : 'none',
-                transition: 'background 0.3s, border 0.3s, color 0.3s, box-shadow 0.3s'
-              }}>{step.icon}</div>
-              <div style={{fontSize: 14, color: idx <= currentStep ? '#8b1533' : '#bbb', fontWeight: idx <= currentStep ? 700 : 400, letterSpacing:0.5}}>{step.label}</div>
-            </div>
-          ))}
+          {orderSteps.map((step, idx) => {
+            // use the pre-computed activeIndex for consistent visuals
+            return (
+              <div key={idx} style={{textAlign: 'center', flex: 1}}>
+                <div style={{
+                  width: 48,
+                  height: 48,
+                  borderRadius: '50%',
+                  background: idx < activeIndex ? '#ffb347' : idx === activeIndex ? '#8b1533' : '#f3f3f3',
+                  color: idx < activeIndex ? '#fff' : idx === activeIndex ? '#fff' : '#8b1533',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontSize: 26,
+                  margin: '0 auto 8px auto',
+                  border: idx === activeIndex ? '3px solid #ffb347' : '2px solid #f3f3f3',
+                  boxShadow: idx === activeIndex ? '0 2px 12px #ffb34755' : 'none',
+                  transition: 'background 0.3s, border 0.3s, color 0.3s, box-shadow 0.3s'
+                }}>{step.icon}</div>
+                <div style={{fontSize: 14, color: idx <= activeIndex ? '#8b1533' : '#bbb', fontWeight: idx <= activeIndex ? 700 : 400, letterSpacing:0.5}}>{step.label}</div>
+              </div>
+            );
+          })}
         </div>
       </div>
       {/* Animated Map */}
       <div className="svg-map-container" style={{margin:'32px 0'}}>
-        <MovingMap orderStep={currentStep} />
+        <MovingMap orderStep={activeIndex} />
       </div>
+
+      {/* Order Items Display */}
+      <div style={{marginBottom: 24, marginTop: 24, backgroundColor: '#fff', borderRadius: 8, padding: 16}}>
+        <h3 style={{fontWeight: 700, fontSize: 16, color: '#8b1533', marginBottom: 12}}>Order Items</h3>
+        {(order.orderItems || []).length > 0 ? (
+          <div style={{display: 'grid', gap: 12}}>
+            {(order.orderItems || []).map((item, idx) => (
+              <div key={idx} style={{
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: 12,
+                padding: 12,
+                border: '1px solid #f1e6e9',
+                borderRadius: 6,
+                backgroundColor: '#fdf6f8'
+              }}>
+                <div>
+                  <div style={{fontWeight: 700, fontSize: 14, marginBottom: 4, color: '#8b1533'}}>
+                    {(item.product && item.product.name) || item.name || 'Product'}
+                  </div>
+                  <div style={{fontSize: 13, color: '#666', marginBottom: 4}}>
+                    Qty: <strong>{item.quantity || 1}</strong>
+                  </div>
+                        <div style={{fontSize: 13, color: '#666', marginTop: 4}}>
+                          {/* Unit price hidden in tracking view */}
+                        </div>
+                  {item.customization && (
+                    <div style={{
+                      marginTop: 8,
+                      padding: 6,
+                      backgroundColor: '#f9f9f9',
+                      borderRadius: 4,
+                      fontSize: 12,
+                      color: '#666'
+                    }}>
+                      <strong>Customization:</strong> {item.customization}
+                    </div>
+                  )}
+                </div>
+                <div style={{textAlign: 'right', display: 'flex', flexDirection: 'column', justifyContent: 'flex-start'}}>
+                  <div style={{fontSize: 13, fontWeight: 700, color: '#8b1533', marginBottom: 4}}>Item Total</div>
+                  <div style={{fontSize: 18, fontWeight: 700, color: '#28a745', marginBottom: 12}}>
+                    ₹{(item.price || item.unitPrice * (item.quantity || 1)).toFixed(2)}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div style={{backgroundColor: '#f5f5f5', padding: 16, borderRadius: 6, border: '1px solid #ddd'}}>
+            <div style={{color: '#666', marginBottom: 12, fontSize: 14}}>
+              📋 <strong>Order Summary:</strong>
+            </div>
+            <div style={{display: 'grid', gap: 12}}>
+              <div style={{padding: 12, backgroundColor: '#fff', borderRadius: 4, border: '1px solid #f1e6e9'}}>
+                <div style={{fontSize: 13, color: '#666', marginBottom: 4}}>Order Total Amount</div>
+                <div style={{fontSize: 24, fontWeight: 700, color: '#8b1533'}}>₹{(order.totalAmount || order.finalAmount || 0).toFixed(2)}</div>
+              </div>
+              {order.address && (
+                <div style={{marginTop:8}}>
+                  <div style={{display:'flex', justifyContent:'space-between', alignItems:'flex-start'}}>
+                    <div style={{fontSize:12, fontWeight:700, color:'#004085'}}>📍 Delivery Address</div>
+                    <button className="btn" style={{fontSize:12, padding:'4px 8px'}} onClick={() => { if (navigator.clipboard) { navigator.clipboard.writeText(order.address).then(() => alert('Address copied to clipboard')); } else { alert('Clipboard not supported'); } }}>
+                      Copy
+                    </button>
+                  </div>
+                  <div style={{marginTop:6, padding:12, backgroundColor:'#f0f8ff', borderRadius:6, border:'1px solid #b3d9ff', color:'#0c5460', lineHeight:'1.6'}}>
+                    {order.address}
+                  </div>
+                </div>
+              )}
+              <div style={{fontSize: 12, color: '#999', fontStyle: 'italic'}}>
+                💡 Detailed item information will be available once the order is confirmed by the baker.
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
       <div className="order-status-text" style={{marginTop:24}}>
-  <p style={{fontWeight:700, color:'#8b1533', fontSize:20, letterSpacing:0.2, textShadow:'0 1px 2px #f3e6e9'}}>{orderSteps[currentStep]?.description || order.status}</p>
+        <p style={{fontWeight:700, color:'#8b1533', fontSize:20, letterSpacing:0.2, textShadow:'0 1px 2px #f3e6e9'}}>{orderSteps[activeIndex]?.description || order.status}</p>
       </div>
       <button className="btn" style={{marginTop: 36, fontSize:16, fontWeight:700, boxShadow:'0 1px 4px #f3e6e9'}} onClick={() => navigate("/")}>Back to Home</button>
+        </>
+      )}
     </div>
   );
 }

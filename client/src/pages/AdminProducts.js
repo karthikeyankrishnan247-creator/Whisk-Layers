@@ -10,6 +10,7 @@ export default function AdminProducts(){
   const [form, setForm] = useState({ name:'', description:'', price:0, image:'', bakery:'' , customizable:true});
   const [searchTerm, setSearchTerm] = useState('');
   const [filterBakery, setFilterBakery] = useState('all');
+  const [adminBakery, setAdminBakery] = useState(null); // Store admin's assigned bakery
 
   const load = async () => {
     setLoading(true);
@@ -17,6 +18,19 @@ export default function AdminProducts(){
       const [pRes, bRes] = await Promise.all([API.get('/products'), API.get('/bakeries')]);
       setProducts(pRes.data);
       setBakeries(bRes.data);
+      
+      // Fetch admin's assigned bakery
+      try {
+        const adminRes = await API.get('/orders/admin/me');
+        if (adminRes.data && adminRes.data.bakery) {
+          console.log('✅ Admin bakery fetched:', adminRes.data.bakery._id);
+          setAdminBakery(adminRes.data.bakery);
+          // Auto-set the bakery in the form to admin's bakery
+          setForm(prev => ({ ...prev, bakery: adminRes.data.bakery._id }));
+        }
+      } catch (err) {
+        console.log('⚠️ Could not fetch admin bakery:', err.message);
+      }
     } catch (err) {
       alert('Failed to load');
     } finally { setLoading(false); }
@@ -27,20 +41,56 @@ export default function AdminProducts(){
   const submit = async (e) => {
     e.preventDefault();
     try {
-      if (editing) await API.put(`/products/${editing}`, form);
-      else await API.post('/products', form);
+      if (editing) {
+        // Check if they own this product
+        const product = products.find(p => p._id === editing);
+        if (adminBakery && product && String(product.bakery?._id || product.bakery) !== String(adminBakery._id)) {
+          alert('You can only edit products from your bakery');
+          return;
+        }
+        await API.put(`/products/${editing}`, form);
+      } else {
+        // Ensure bakery is set to their bakery
+        if (!adminBakery) {
+          alert('You must be assigned to a bakery first');
+          return;
+        }
+        const formToSubmit = { ...form, bakery: adminBakery._id };
+        await API.post('/products', formToSubmit);
+      }
       setForm({ name:'', description:'', price:0, image:'', bakery:'', customizable:true });
       setEditing(null);
       await load();
     } catch (err) { alert(err.response?.data?.message || 'Save failed'); }
   };
 
-  const startEdit = (p) => { setEditing(p._id); setForm({ name:p.name, description:p.description, price:p.price, image:p.image || '', bakery:p.bakery?._id||p.bakery||'', customizable:p.customizable }); };
-  const remove = async (id) => { if (!confirm('Delete product?')) return; await API.delete(`/products/${id}`); await load(); };
+  const startEdit = (p) => { 
+    if (adminBakery && String(p.bakery?._id || p.bakery) !== String(adminBakery._id)) {
+      alert('You can only edit products from your bakery');
+      return;
+    }
+    setEditing(p._id); 
+    setForm({ name:p.name, description:p.description, price:p.price, image:p.image || '', bakery:p.bakery?._id||p.bakery||'', customizable:p.customizable }); 
+  };
+  
+  const remove = async (id) => { 
+    const product = products.find(p => p._id === id);
+    if (adminBakery && product && String(product.bakery?._id || product.bakery) !== String(adminBakery._id)) {
+      alert('You can only delete products from your bakery');
+      return;
+    }
+    if (!confirm('Delete product?')) return; 
+    await API.delete(`/products/${id}`); 
+    await load(); 
+  };
 
   const filteredProducts = products.filter(p => {
     const matchSearch = p.name.toLowerCase().includes(searchTerm.toLowerCase()) || p.description.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchBakery = filterBakery === 'all' || (p.bakery?._id || p.bakery) === filterBakery;
+    // If admin has a bakery assigned, only show their products
+    const adminBakeryId = adminBakery?._id || adminBakery;
+    const matchBakery = adminBakeryId 
+      ? (p.bakery?._id || p.bakery) === adminBakeryId
+      : (filterBakery === 'all' || (p.bakery?._id || p.bakery) === filterBakery);
     return matchSearch && matchBakery;
   });
 
@@ -70,14 +120,16 @@ export default function AdminProducts(){
               onChange={e => setSearchTerm(e.target.value)}
               style={inputStyle}
             />
-            <select 
-              value={filterBakery} 
-              onChange={e => setFilterBakery(e.target.value)}
-              style={inputStyle}
-            >
-              <option value="all">All bakeries</option>
-              {bakeries.map(b => <option key={b._id} value={b._id}>{b.name}</option>)}
-            </select>
+            {!adminBakery && (
+              <select 
+                value={filterBakery} 
+                onChange={e => setFilterBakery(e.target.value)}
+                style={inputStyle}
+              >
+                <option value="all">All bakeries</option>
+                {bakeries.map(b => <option key={b._id} value={b._id}>{b.name}</option>)}
+              </select>
+            )}
           </div>
 
           {loading ? (
@@ -98,7 +150,9 @@ export default function AdminProducts(){
                   e.currentTarget.style.boxShadow = '0 2px 8px rgba(139,21,51,0.05)';
                   e.currentTarget.style.transform = 'translateY(0)';
                 }}>
-                  <img src={getImageSrc(p.image)} alt={p.name} style={{height:140,objectFit:'cover', width: '100%'}} />
+                  <div style={{ width: '100%', overflow: 'hidden', backgroundColor: '#f5f5f5' }}>
+                    <img src={getImageSrc(p.image)} alt={p.name} className="product-image" />
+                  </div>
                   <div style={{padding:12}}>
                     <div style={{fontWeight:700, fontSize: 14, marginBottom: 4}}>{p.name}</div>
                     <div style={{color:'#6b6b6b', fontSize: 12, marginBottom: 4, minHeight: 32}}>{p.description}</div>
@@ -164,15 +218,22 @@ export default function AdminProducts(){
 
             <div>
               <label style={{fontWeight: 700, fontSize: 12, color: '#333', display: 'block', marginBottom: 6}}>Bakery *</label>
-              <select 
-                required
-                value={form.bakery} 
-                onChange={e=>setForm({...form,bakery:e.target.value})}
-                style={inputStyle}
-              >
-                <option value="">Select a bakery</option>
-                {bakeries.map(b => <option key={b._id} value={b._id}>{b.name}</option>)}
-              </select>
+              {adminBakery ? (
+                // Show admin's bakery as read-only (they can only create products for their bakery)
+                <div style={{padding: '10px 12px', backgroundColor: '#f0f8ff', border: '1.5px solid #b3d9ff', borderRadius: '8px', color: '#0c5460', fontWeight: 600}}>
+                  📍 {adminBakery.name} (Your bakery)
+                </div>
+              ) : (
+                <select 
+                  required
+                  value={form.bakery} 
+                  onChange={e=>setForm({...form,bakery:e.target.value})}
+                  style={inputStyle}
+                >
+                  <option value="">Select a bakery</option>
+                  {bakeries.map(b => <option key={b._id} value={b._id}>{b.name}</option>)}
+                </select>
+              )}
             </div>
 
             <div>

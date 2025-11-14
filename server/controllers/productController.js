@@ -144,6 +144,16 @@ export const updateProduct = async (req, res) => {
   try {
     const p = await Product.findById(req.params.id);
     if (!p) return res.status(404).json({ message: 'Product not found' });
+    
+    // RBAC: Check if the admin owns this product's bakery
+    if (req.user && req.user.id) {
+      const { default: User } = await import("../models/User.js");
+      const adminUser = await User.findById(req.user.id);
+      if (!adminUser || !p.bakery || String(adminUser.bakery) !== String(p.bakery)) {
+        return res.status(403).json({ message: 'You can only edit products from your bakery' });
+      }
+    }
+    
     p.name = req.body.name || p.name;
     p.description = req.body.description || p.description;
     p.price = req.body.price != null ? req.body.price : p.price;
@@ -159,6 +169,18 @@ export const updateProduct = async (req, res) => {
 
 export const deleteProduct = async (req, res) => {
   try {
+    const p = await Product.findById(req.params.id);
+    if (!p) return res.status(404).json({ message: 'Product not found' });
+    
+    // RBAC: Check if the admin owns this product's bakery
+    if (req.user && req.user.id) {
+      const { default: User } = await import("../models/User.js");
+      const adminUser = await User.findById(req.user.id);
+      if (!adminUser || !p.bakery || String(adminUser.bakery) !== String(p.bakery)) {
+        return res.status(403).json({ message: 'You can only delete products from your bakery' });
+      }
+    }
+    
     await Product.findByIdAndDelete(req.params.id);
     res.json({ message: 'Deleted' });
   } catch (err) {

@@ -40,7 +40,32 @@ export default function UserOrders(){
     }
     try {
       const res = await API.get(`/orders/${orderId}`);
-      setDetailedOrders(prev => ({ ...prev, [orderId]: res.data }));
+      let orderData = res.data;
+      
+      // If order has no items, try to infer them
+      if (!orderData.orderItems || orderData.orderItems.length === 0) {
+        try {
+          const inferRes = await API.get(`/orders/${orderId}/infer`);
+          if (inferRes.data?.inferred) {
+            // Create a synthetic orderItem with inferred product name
+            orderData = {
+              ...orderData,
+              orderItems: [{
+                _id: 'inferred-' + orderId,
+                name: inferRes.data.inferred,
+                quantity: 1,
+                unitPrice: orderData.totalAmount || orderData.finalAmount,
+                price: orderData.totalAmount || orderData.finalAmount,
+                customization: ''
+              }]
+            };
+          }
+        } catch (inferErr) {
+          console.log('Could not infer items:', inferErr);
+        }
+      }
+      
+      setDetailedOrders(prev => ({ ...prev, [orderId]: orderData }));
       toggleOrderExpand(orderId);
     } catch (err) {
       console.error('Failed to fetch order details', err);
@@ -145,7 +170,7 @@ export default function UserOrders(){
                     </div>
                     <div style={{marginTop:8}}>
                       <div style={{fontSize:13, color:'#6b6b6b'}}>
-                        Items: <strong>{(o.orderItems || []).length}</strong>
+                        Items: <strong>{(o.orderItems && o.orderItems.length > 0) ? o.orderItems.length : (o.quantity || 1)}</strong>
                       </div>
                       <div style={{fontSize:15, fontWeight:700, marginTop:4}}>
                         Total: ₹{o.finalAmount || o.totalAmount}
@@ -179,17 +204,18 @@ export default function UserOrders(){
                     <div style={{display:'grid', gap:10}}>
                       {(detailedOrders[o._id].orderItems || []).length > 0 ? (
                         (detailedOrders[o._id].orderItems || []).map((it, idx) => (
-                          <div key={idx} style={{padding:10, border:'1px solid #f1e6e9', borderRadius:8}}>
+                          <div key={idx} style={{padding:10, border:'1px solid #f1e6e9', borderRadius:8, backgroundColor: it._id?.startsWith('inferred-') ? '#f5f5f5' : '#fff'}}>
                             <div style={{display:'grid', gridTemplateColumns:'2fr 1fr', gap:12}}>
                               <div>
-                                <div style={{fontWeight:700, fontSize:14, marginBottom:6}}>
+                                <div style={{fontWeight:700, fontSize:14, marginBottom:6, color: it._id?.startsWith('inferred-') ? '#ff6f00' : '#8b1533'}}>
                                   {(it.product && it.product.name) || it.name || 'Product'}
+                                  {it._id?.startsWith('inferred-') && <span style={{fontSize:11, color:'#ff6f00'}}> (inferred)</span>}
                                 </div>
                                 <div style={{color:'#6b6b6b', fontSize:13}}>
                                   Quantity: <strong>{it.quantity || it.qty || 1}</strong>
                                 </div>
                                 <div style={{color:'#6b6b6b', fontSize:13, marginTop:4}}>
-                                  Unit Price: <strong>₹{it.unitPrice || 'N/A'}</strong>
+                                  {/* Unit price hidden to simplify item view */}
                                 </div>
                                 {it.customization && (
                                   <div style={{backgroundColor:'#f8f9fa', padding:8, borderRadius:4, marginTop:8, fontSize:12}}>
@@ -207,11 +233,17 @@ export default function UserOrders(){
                           </div>
                         ))
                       ) : (
-                        <div style={{color:'#6b6b6b', padding:10}}>No items found</div>
+                        <div style={{backgroundColor:'#f5f5f5', padding:12, borderRadius:8, border:'1px solid #ddd'}}>
+                          <div style={{fontSize:14, fontWeight:700, color:'#8b1533', marginBottom:8}}>📋 Order Summary</div>
+                          <div style={{fontSize:16, fontWeight:700, color:'#28a745', marginBottom:12}}>Total: ₹{detailedOrders[o._id].totalAmount || detailedOrders[o._id].finalAmount}</div>
+                          <div style={{fontSize:12, color:'#999', fontStyle:'italic'}}>
+                            Detailed item information will be shown once available.
+                          </div>
+                        </div>
                       )}
                     </div>
 
-                    <div style={{marginTop:16, paddingTop:16, borderTop:'1px solid #e0e0e0', display:'grid', gridTemplateColumns:'repeat(auto-fit, minmax(120px, 1fr))', gap:8}}>
+                    <div style={{marginTop:16, paddingTop:16, borderTop:'1px solid #e0e0e0', display:'grid', gridTemplateColumns:'repeat(auto-fit, minmax(150px, 1fr))', gap:12}}>
                       <div>
                         <div style={{fontSize:12, color:'#6b6b6b', marginBottom:4}}>Payment Status</div>
                         <div style={{fontWeight:700, fontSize:13}}>{detailedOrders[o._id].paymentStatus}</div>
@@ -225,6 +257,20 @@ export default function UserOrders(){
                         <div style={{fontWeight:700, fontSize:13}}>₹{detailedOrders[o._id].finalAmount || detailedOrders[o._id].totalAmount}</div>
                       </div>
                     </div>
+
+                    {detailedOrders[o._id].address && (
+                      <div style={{marginTop:16}}>
+                        <div style={{display:'flex', justifyContent:'space-between', alignItems:'flex-start'}}>
+                          <div style={{fontSize:12, fontWeight:700, color:'#004085'}}>📍 Delivery Address</div>
+                          <button className="btn" style={{fontSize:12, padding:'4px 8px'}} onClick={() => { const a = detailedOrders[o._id].address; if (navigator.clipboard) { navigator.clipboard.writeText(a).then(() => alert('Address copied to clipboard')); } else { alert('Clipboard not supported'); } }}>
+                            Copy
+                          </button>
+                        </div>
+                        <div style={{marginTop:8, fontSize:13, color:'#0c5460', lineHeight:'1.6', backgroundColor:'#f8feff', padding:10, borderRadius:6, border:'1px solid #d9f0ff'}}>
+                          {detailedOrders[o._id].address}
+                        </div>
+                      </div>
+                    )}
 
                     <div style={{marginTop:16}}>
                       <button className="btn" onClick={() => toggleOrderExpand(o._id)} style={{width:'100%'}}>
